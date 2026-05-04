@@ -8,5 +8,6 @@
   "dependencies": [],
   "codeowners": ["@YOUR_USERNAME"],
   "iot_class": "local_push",
-  "config_flow": true
+  "config_flow": true,
+  "homeassistant": "2023.1.0"
 }

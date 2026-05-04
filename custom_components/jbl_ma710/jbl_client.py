@@ -8,25 +8,34 @@ from typing import Any, Callable
 _LOGGER = logging.getLogger(__name__)
 
 # Protocol constants
-START_BYTE  = 0x23
-RSP_START_0 = 0x02
-RSP_START_1 = 0x23
-END_BYTE    = 0x0D
-RSP_OK      = 0x00
+START_BYTE = 0x23
+END_BYTE   = 0x0D
+RSP_OK     = 0x00
 
 # Command IDs
 CMD_POWER     = 0x00
+CMD_DIM       = 0x01
 CMD_INPUT     = 0x05
 CMD_VOLUME    = 0x06
 CMD_MUTE      = 0x07
 CMD_SURROUND  = 0x08
+CMD_PARTY     = 0x09
+CMD_PARTY_VOL = 0x0A
 CMD_TREBLE    = 0x0B
 CMD_BASS      = 0x0C
+CMD_ROOM_EQ   = 0x0D
+CMD_DIALOG    = 0x0E
+CMD_DOLBY_MODE = 0x0F
+CMD_DRC       = 0x10
 CMD_STREAMING = 0x11
 CMD_INIT      = 0x50
 CMD_HEARTBEAT = 0x51
+CMD_REBOOT    = 0x52
+CMD_FACTORY_RESET = 0x53
 
 REQUEST = 0xF0  # Query/request current value
+
+MODEL_NAMES = {0x01: "MA510", 0x02: "MA710", 0x03: "MA7100HP", 0x04: "MA9100HP"}
 
 SOURCES: dict[str, int] = {
     "TV (ARC)":  0x01,
@@ -47,12 +56,13 @@ SOURCES: dict[str, int] = {
 SOURCES_REVERSE = {v: k for k, v in SOURCES.items()}
 
 SURROUND_MODES: dict[str, int] = {
-    "Dolby Surround": 0x01,
-    "DTS Neural:X":   0x02,
-    "Stereo 2.0":     0x03,
-    "Stereo 2.1":     0x04,
-    "All Stereo":     0x05,
-    "Native":         0x06,
+    "Dolby Surround":    0x01,
+    "DTS Neural:X":      0x02,
+    "Stereo 2.0":        0x03,
+    "Stereo 2.1":        0x04,
+    "All Stereo":        0x05,
+    "Native":            0x06,
+    "Dolby ProLogic II": 0x07,   # MA510 only
 }
 SURROUND_MODES_REVERSE = {v: k for k, v in SURROUND_MODES.items()}
 
@@ -80,7 +90,12 @@ STREAMING_SERVERS: dict[int, str] = {
 PLAY_STATES = {0: "stopped", 1: "playing", 2: "paused"}
 
 # State-bearing commands we want to cache
-STATE_CMDS = {CMD_POWER, CMD_VOLUME, CMD_MUTE, CMD_INPUT, CMD_SURROUND, CMD_TREBLE, CMD_BASS, CMD_STREAMING}
+STATE_CMDS = {
+    CMD_POWER, CMD_VOLUME, CMD_MUTE, CMD_INPUT, CMD_SURROUND,
+    CMD_TREBLE, CMD_BASS, CMD_STREAMING,
+    CMD_DIM, CMD_ROOM_EQ, CMD_DIALOG, CMD_DOLBY_MODE, CMD_DRC,
+    CMD_PARTY, CMD_PARTY_VOL,
+}
 
 
 def _build_command(cmd_id: int, *data: int) -> bytes:
@@ -91,8 +106,8 @@ class _FrameParser:
     """
     Incrementally parse the AVR byte stream into response frames.
 
-    AVR response format:
-        0x02  0x23  <cmdId>  <rspCode>  <dataLen>  [data…]  0x0D
+    AVR response format (v1.1):
+        0x23  <cmdId>  <rspCode>  <dataLen>  [data…]  0x0D
     """
 
     def __init__(self) -> None:
@@ -103,26 +118,26 @@ class _FrameParser:
         frames: list[dict[str, Any]] = []
 
         while True:
-            # Locate 0x02 0x23 start sequence
+            # Locate single 0x23 start byte
             idx = -1
-            for i in range(len(self._buf) - 1):
-                if self._buf[i] == RSP_START_0 and self._buf[i + 1] == RSP_START_1:
+            for i in range(len(self._buf)):
+                if self._buf[i] == START_BYTE:
                     idx = i
                     break
 
             if idx == -1:
-                self._buf = self._buf[-1:] if self._buf else bytearray()
+                self._buf = bytearray()
                 break
 
             if idx > 0:
                 self._buf = self._buf[idx:]
 
-            # Need at least: 0x02 0x23 cmdId rspCode dataLen END = 6 bytes
-            if len(self._buf) < 6:
+            # Need at least: START cmdId rspCode dataLen END = 5 bytes
+            if len(self._buf) < 5:
                 break
 
-            data_len = self._buf[4]
-            frame_len = 5 + data_len + 1
+            data_len = self._buf[3]
+            frame_len = 4 + data_len + 1  # start+cmdId+rspCode+dataLen + payload + end
 
             if len(self._buf) < frame_len:
                 break
@@ -131,13 +146,13 @@ class _FrameParser:
 
             if frame[-1] != END_BYTE:
                 _LOGGER.warning("JBL: bad frame end 0x%02X, resyncing", frame[-1])
-                self._buf = self._buf[2:]
+                self._buf = self._buf[1:]
                 continue
 
             frames.append({
-                "cmd_id":   frame[2],
-                "rsp_code": frame[3],
-                "payload":  list(frame[5: 5 + data_len]),
+                "cmd_id":   frame[1],
+                "rsp_code": frame[2],
+                "payload":  list(frame[4: 4 + data_len]),
             })
             self._buf = self._buf[frame_len:]
 
@@ -171,6 +186,8 @@ class JBLClient:
         # Called immediately when the AVR pushes an unsolicited state change.
         self.push_callback: Callable[[dict], None] | None = None
 
+        self.model: str = "MA Series"
+
         # Authoritative state cache
         self.state: dict[str, Any] = {
             "power":          None,
@@ -182,6 +199,13 @@ class JBLClient:
             "bass":           None,
             "stream_service": None,
             "stream_state":   None,
+            "display_dim":    None,
+            "room_eq":        None,
+            "dialog_enhanced": None,
+            "dolby_mode":     None,
+            "drc":            None,
+            "party_mode":     None,
+            "party_volume":   None,
         }
 
     @property
@@ -212,7 +236,10 @@ class JBLClient:
             await self._close_transport()
             return False
 
-        _LOGGER.info("JBL MA710: connected to %s", self._host)
+        if resp["payload"]:
+            self.model = MODEL_NAMES.get(resp["payload"][0], "MA Series")
+
+        _LOGGER.info("JBL MA710: connected to %s (model=%s)", self._host, self.model)
         return True
 
     async def disconnect(self) -> None:
@@ -339,6 +366,20 @@ class JBLClient:
             if len(payload) >= 2:
                 self.state["stream_service"] = STREAMING_SERVERS.get(payload[0])
                 self.state["stream_state"]   = PLAY_STATES.get(payload[1])
+        elif cmd_id == CMD_DIM:
+            self.state["display_dim"] = payload[0]
+        elif cmd_id == CMD_ROOM_EQ:
+            self.state["room_eq"] = payload[0]
+        elif cmd_id == CMD_DIALOG:
+            self.state["dialog_enhanced"] = payload[0] == 0x01
+        elif cmd_id == CMD_DOLBY_MODE:
+            self.state["dolby_mode"] = payload[0]
+        elif cmd_id == CMD_DRC:
+            self.state["drc"] = payload[0] == 0x01
+        elif cmd_id == CMD_PARTY:
+            self.state["party_mode"] = payload[0] == 0x01
+        elif cmd_id == CMD_PARTY_VOL:
+            self.state["party_volume"] = payload[0]
 
     # ------------------------------------------------------------------ #
     # Core command sender                                                  #
@@ -348,30 +389,31 @@ class JBLClient:
         self, cmd_id: int, *data: int
     ) -> dict[str, Any] | None:
         """Register a Future, write the command, await the matching response."""
+        loop = asyncio.get_event_loop()
+        fut: asyncio.Future = loop.create_future()
+
         async with self._cmd_lock:
             if not self._connected():
                 return None
-
-            loop = asyncio.get_event_loop()
-            fut: asyncio.Future = loop.create_future()
             self._waiters[cmd_id] = fut
+            pkt = _build_command(cmd_id, *data)
+            _LOGGER.debug("JBL MA710 TX: %s", pkt.hex())
+            self._writer.write(pkt)  # type: ignore[union-attr]
+            await self._writer.drain()  # type: ignore[union-attr]
+        # Lock released — await response without holding it
 
-            try:
-                pkt = _build_command(cmd_id, *data)
-                _LOGGER.debug("JBL MA710 TX: %s", pkt.hex())
-                self._writer.write(pkt)  # type: ignore[union-attr]
-                await self._writer.drain()  # type: ignore[union-attr]
-                return await asyncio.wait_for(asyncio.shield(fut), timeout=self._timeout)
-            except asyncio.TimeoutError:
-                _LOGGER.warning("JBL MA710: timeout cmd=0x%02X", cmd_id)
-                return None
-            except Exception as exc:
-                _LOGGER.error("JBL MA710: command error cmd=0x%02X: %s", cmd_id, exc)
-                return None
-            finally:
-                self._waiters.pop(cmd_id, None)
-                if not fut.done():
-                    fut.cancel()
+        try:
+            return await asyncio.wait_for(asyncio.shield(fut), timeout=self._timeout)
+        except asyncio.TimeoutError:
+            _LOGGER.warning("JBL MA710: timeout cmd=0x%02X", cmd_id)
+            return None
+        except Exception as exc:
+            _LOGGER.error("JBL MA710: command error cmd=0x%02X: %s", cmd_id, exc)
+            return None
+        finally:
+            self._waiters.pop(cmd_id, None)
+            if not fut.done():
+                fut.cancel()
 
     async def _cmd(self, cmd_id: int, *data: int) -> dict[str, Any] | None:
         """Send a command, reconnecting once if the socket is gone."""
@@ -404,8 +446,13 @@ class JBLClient:
                 _LOGGER.debug("JBL MA710: poll skipped (not reachable)")
                 return dict(self.state)
 
-        for cmd_id in (CMD_POWER, CMD_VOLUME, CMD_MUTE, CMD_INPUT, CMD_SURROUND, CMD_TREBLE, CMD_BASS, CMD_STREAMING):
-            resp = await self._send_and_wait(cmd_id, REQUEST)
+        for cmd_id in (
+            CMD_POWER, CMD_VOLUME, CMD_MUTE, CMD_INPUT, CMD_SURROUND,
+            CMD_TREBLE, CMD_BASS, CMD_STREAMING,
+            CMD_DIM, CMD_ROOM_EQ, CMD_DIALOG, CMD_DOLBY_MODE, CMD_DRC,
+            CMD_PARTY, CMD_PARTY_VOL,
+        ):
+            resp = await self._cmd(cmd_id, REQUEST)
             if resp is None:
                 _LOGGER.debug("JBL MA710: no response polling cmd=0x%02X", cmd_id)
 
@@ -511,9 +558,101 @@ class JBLClient:
         return False
 
     # ------------------------------------------------------------------ #
-    # Heartbeat                                                            #
+    # Display Dim                                                          #
+    # ------------------------------------------------------------------ #
+
+    async def set_display_dim(self, level: int) -> bool:
+        level = max(0, min(3, int(level)))
+        resp = await self._cmd(CMD_DIM, level)
+        if resp and resp["rsp_code"] == RSP_OK:
+            self.state["display_dim"] = level
+            return True
+        return False
+
+    # ------------------------------------------------------------------ #
+    # Room EQ                                                              #
+    # ------------------------------------------------------------------ #
+
+    async def set_room_eq(self, mode: int) -> bool:
+        mode = max(0, min(2, int(mode)))
+        resp = await self._cmd(CMD_ROOM_EQ, mode)
+        if resp is None:
+            return False
+        # 0xC3 means room correction hasn't been run — handle gracefully
+        if resp["rsp_code"] == RSP_OK:
+            self.state["room_eq"] = mode
+            return True
+        return False
+
+    # ------------------------------------------------------------------ #
+    # Dialog Enhanced                                                      #
+    # ------------------------------------------------------------------ #
+
+    async def set_dialog_enhanced(self, on: bool) -> bool:
+        resp = await self._cmd(CMD_DIALOG, 0x01 if on else 0x00)
+        if resp and resp["rsp_code"] == RSP_OK:
+            self.state["dialog_enhanced"] = on
+            return True
+        return False
+
+    # ------------------------------------------------------------------ #
+    # Dolby Audio Mode                                                     #
+    # ------------------------------------------------------------------ #
+
+    async def set_dolby_mode(self, mode: int) -> bool:
+        mode = max(0, min(3, int(mode)))
+        resp = await self._cmd(CMD_DOLBY_MODE, mode)
+        if resp and resp["rsp_code"] == RSP_OK:
+            self.state["dolby_mode"] = mode
+            return True
+        return False
+
+    # ------------------------------------------------------------------ #
+    # DRC — Dynamic Range Compression                                      #
+    # ------------------------------------------------------------------ #
+
+    async def set_drc(self, on: bool) -> bool:
+        resp = await self._cmd(CMD_DRC, 0x01 if on else 0x00)
+        if resp and resp["rsp_code"] == RSP_OK:
+            self.state["drc"] = on
+            return True
+        return False
+
+    # ------------------------------------------------------------------ #
+    # Party Mode                                                           #
+    # ------------------------------------------------------------------ #
+
+    async def set_party_mode(self, on: bool) -> bool:
+        resp = await self._cmd(CMD_PARTY, 0x01 if on else 0x00)
+        if resp and resp["rsp_code"] == RSP_OK:
+            self.state["party_mode"] = on
+            return True
+        return False
+
+    # ------------------------------------------------------------------ #
+    # Party Volume                                                         #
+    # ------------------------------------------------------------------ #
+
+    async def set_party_volume(self, volume: int) -> bool:
+        volume = max(0, min(99, int(volume)))
+        resp = await self._cmd(CMD_PARTY_VOL, volume)
+        if resp and resp["rsp_code"] == RSP_OK:
+            self.state["party_volume"] = volume
+            return True
+        return False
+
+    # ------------------------------------------------------------------ #
+    # Heartbeat / Reboot / Factory Reset                                   #
     # ------------------------------------------------------------------ #
 
     async def heartbeat(self) -> bool:
-        resp = await self._cmd(CMD_HEARTBEAT)
+        resp = await self._cmd(CMD_HEARTBEAT, 0xAA, 0xAA)
+        return resp is not None and resp["rsp_code"] == RSP_OK
+
+    async def reboot(self) -> bool:
+        resp = await self._cmd(CMD_REBOOT, 0xAA, 0xAA)
+        return resp is not None and resp["rsp_code"] == RSP_OK
+
+    async def factory_reset(self) -> bool:
+        resp = await self._cmd(CMD_FACTORY_RESET, 0xAA, 0xAA)
         return resp is not None and resp["rsp_code"] == RSP_OK

@@ -91,21 +91,111 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # Register bass/treble EQ services
+    def _matches_entity(client, entity_id) -> bool:
+        if not entity_id:
+            return True
+        uid = f"jbl_ma710_{client.host}".replace(".", "_")
+        return uid in entity_id
+
     async def handle_set_bass(call):
         db = int(call.data.get("bass", 0))
-        for data in hass.data[DOMAIN].values():
-            await data["client"].set_bass(db)
-            data["coordinator"].async_set_updated_data(dict(data["client"].state))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_bass(db)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
 
     async def handle_set_treble(call):
         db = int(call.data.get("treble", 0))
-        for data in hass.data[DOMAIN].values():
-            await data["client"].set_treble(db)
-            data["coordinator"].async_set_updated_data(dict(data["client"].state))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_treble(db)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
 
-    hass.services.async_register(DOMAIN, "set_bass",   handle_set_bass)
-    hass.services.async_register(DOMAIN, "set_treble", handle_set_treble)
+    async def handle_set_display_dim(call):
+        level = int(call.data.get("level", 0))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_display_dim(level)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
+
+    async def handle_set_room_eq(call):
+        mode = int(call.data.get("mode", 0))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_room_eq(mode)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
+
+    async def handle_set_dialog_enhanced(call):
+        enabled = bool(call.data.get("enabled", False))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_dialog_enhanced(enabled)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
+
+    async def handle_set_dolby_mode(call):
+        mode = int(call.data.get("mode", 0))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_dolby_mode(mode)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
+
+    async def handle_set_drc(call):
+        enabled = bool(call.data.get("enabled", False))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_drc(enabled)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
+
+    async def handle_set_party_mode(call):
+        enabled = bool(call.data.get("enabled", False))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_party_mode(enabled)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
+
+    async def handle_set_party_volume(call):
+        volume = int(call.data.get("volume", 0))
+        entity_id = call.data.get("entity_id")
+        for entry_data in hass.data[DOMAIN].values():
+            client = entry_data["client"]
+            if not _matches_entity(client, entity_id):
+                continue
+            await client.set_party_volume(volume)
+            entry_data["coordinator"].async_set_updated_data(dict(client.state))
+
+    hass.services.async_register(DOMAIN, "set_bass",            handle_set_bass)
+    hass.services.async_register(DOMAIN, "set_treble",          handle_set_treble)
+    hass.services.async_register(DOMAIN, "set_display_dim",     handle_set_display_dim)
+    hass.services.async_register(DOMAIN, "set_room_eq",         handle_set_room_eq)
+    hass.services.async_register(DOMAIN, "set_dialog_enhanced", handle_set_dialog_enhanced)
+    hass.services.async_register(DOMAIN, "set_dolby_mode",      handle_set_dolby_mode)
+    hass.services.async_register(DOMAIN, "set_drc",             handle_set_drc)
+    hass.services.async_register(DOMAIN, "set_party_mode",      handle_set_party_mode)
+    hass.services.async_register(DOMAIN, "set_party_volume",    handle_set_party_volume)
 
     return True
 

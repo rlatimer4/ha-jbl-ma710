@@ -142,7 +142,7 @@ automation:
 
 ## How It Works
 
-Uses JBL/Harman's native **IP Control protocol v1.7** over TCP port 50000.
+Uses JBL/Harman's native **IP Control protocol v1.1** over TCP port 50000.
 
 - A **persistent TCP connection** is maintained with a background reader task
 - **Unsolicited push frames** from the AVR (front panel, remote) trigger instant HA state updates via `coordinator.async_set_updated_data()`

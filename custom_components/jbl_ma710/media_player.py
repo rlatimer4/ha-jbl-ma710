@@ -65,7 +65,7 @@ class JBLMediaPlayer(CoordinatorEntity, MediaPlayerEntity):
             identifiers={(DOMAIN, client.host)},
             name="JBL MA710",
             manufacturer="JBL / Harman",
-            model="MA710",
+            model=client.model,
         )
 
     # ------------------------------------------------------------------ #
@@ -154,12 +154,18 @@ class JBLMediaPlayer(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        """Expose bass, treble, and streaming info as entity attributes."""
         return {
-            "bass":           self._d.get("bass"),
-            "treble":         self._d.get("treble"),
-            "stream_service": self._d.get("stream_service"),
-            "stream_state":   self._d.get("stream_state"),
+            "bass":             self._d.get("bass"),
+            "treble":           self._d.get("treble"),
+            "stream_service":   self._d.get("stream_service"),
+            "stream_state":     self._d.get("stream_state"),
+            "display_dim":      self._d.get("display_dim"),
+            "room_eq":          self._d.get("room_eq"),
+            "dialog_enhanced":  self._d.get("dialog_enhanced"),
+            "dolby_mode":       self._d.get("dolby_mode"),
+            "drc":              self._d.get("drc"),
+            "party_mode":       self._d.get("party_mode"),
+            "party_volume":     self._d.get("party_volume"),
         }
 
     async def async_set_bass(self, bass: int) -> None:

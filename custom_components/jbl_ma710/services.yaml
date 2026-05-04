@@ -37,3 +37,127 @@ set_treble:
           max: 12
           step: 1
           unit_of_measurement: dB
+
+set_display_dim:
+  name: Set Display Dim
+  description: Set the front-panel display brightness (0=full, 1=50%, 2=25%, 3=off)
+  fields:
+    entity_id:
+      description: The JBL MA710 media player entity
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    level:
+      description: Brightness level (0=full, 1=50%, 2=25%, 3=off)
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 3
+          step: 1
+
+set_room_eq:
+  name: Set Room EQ
+  description: Set the room EQ mode (0=disabled, 1=EZ Set EQ, 2=Dirac Live)
+  fields:
+    entity_id:
+      description: The JBL MA710 media player entity
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    mode:
+      description: Room EQ mode (0=disabled, 1=EZ Set EQ, 2=Dirac Live)
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 2
+          step: 1
+
+set_dialog_enhanced:
+  name: Set Dialog Enhanced
+  description: Enable or disable Dialog Enhanced mode
+  fields:
+    entity_id:
+      description: The JBL MA710 media player entity
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    enabled:
+      description: true to enable, false to disable
+      required: true
+      selector:
+        boolean:
+
+set_dolby_mode:
+  name: Set Dolby Audio Mode
+  description: Set the Dolby audio mode (0=off, 1=Music, 2=Movie, 3=Night)
+  fields:
+    entity_id:
+      description: The JBL MA710 media player entity
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    mode:
+      description: Dolby mode (0=off, 1=Music, 2=Movie, 3=Night)
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 3
+          step: 1
+
+set_drc:
+  name: Set DRC
+  description: Enable or disable Dynamic Range Compression (MA710/MA7100HP/MA9100HP only)
+  fields:
+    entity_id:
+      description: The JBL MA710 media player entity
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    enabled:
+      description: true to enable, false to disable
+      required: true
+      selector:
+        boolean:
+
+set_party_mode:
+  name: Set Party Mode
+  description: Enable or disable Party Mode (MA710/MA7100HP/MA9100HP only)
+  fields:
+    entity_id:
+      description: The JBL MA710 media player entity
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    enabled:
+      description: true to enable, false to disable
+      required: true
+      selector:
+        boolean:
+
+set_party_volume:
+  name: Set Party Volume
+  description: Set the party volume level 0-99 (MA710/MA7100HP/MA9100HP only)
+  fields:
+    entity_id:
+      description: The JBL MA710 media player entity
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    volume:
+      description: Volume level (0-99)
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 99
+          step: 1

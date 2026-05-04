@@ -18,7 +18,7 @@ const SOURCES = [
 ];
 const SURROUND_MODES = [
   "Native", "Stereo 2.0", "Stereo 2.1", "All Stereo",
-  "Dolby Surround", "DTS Neural:X"
+  "Dolby Surround", "DTS Neural:X", "Dolby ProLogic II"
 ];
 const SOURCE_ICONS = {
   "TV (ARC)":  "mdi:television",   "HDMI 1": "mdi:hdmi-port",
